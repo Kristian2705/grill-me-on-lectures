@@ -1,0 +1,21 @@
+from app.schemas import Question
+
+
+def test_question_parses_from_dict():
+    q = Question.model_validate({
+        "reasoning": "Ключовите моменти са в първите два chunk-а.",
+        "concept": "Structured Outputs",
+        "question": "Защо се използва схема при изхода на модела?",
+        "key_points": [
+            {"quote": "схемата е единственият източник на истина", "chunk_id": "L03-2-1"},
+            {"quote": "полето за разсъждение стои преди отговора", "chunk_id": "L03-4-2"},
+        ],
+    })
+    assert len(q.key_points) == 2
+    assert q.key_points[0].chunk_id == "L03-2-1"
+
+
+def test_reasoning_comes_before_answer_fields():
+    fields = list(Question.model_json_schema()["properties"])
+    assert fields.index("reasoning") < fields.index("question")
+    assert fields.index("reasoning") < fields.index("key_points")
