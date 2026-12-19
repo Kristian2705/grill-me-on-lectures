@@ -1,0 +1,7 @@
+pydantic>=2
+python-dotenv
+anthropic
+openai
+tenacity
+pytest
+ruff
