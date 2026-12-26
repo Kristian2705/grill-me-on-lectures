@@ -89,7 +89,7 @@ class AnthropicAdapter:
     def __init__(self, api_key: str, client=None):
         if client is None:
             import anthropic
-            client = anthropic.Anthropic(api_key=api_key)
+            client = anthropic.Anthropic(api_key=api_key, max_retries=0)
         self._client = client
 
     def generate(self, *, system, user, model, max_tokens=1024,
@@ -132,7 +132,7 @@ class OpenAIAdapter:
     def __init__(self, api_key: str, client=None):
         if client is None:
             import openai
-            client = openai.OpenAI(api_key=api_key)
+            client = openai.OpenAI(api_key=api_key, max_retries=0)
         self._client = client
 
     @staticmethod
