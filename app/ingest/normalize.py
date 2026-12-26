@@ -1,33 +1,50 @@
+"""Нормализация за дословните проверки (docs/decisions.md, §6).
+
+Една и съща функция се прилага към двете страни на сравнението:
+откъс от материала и цитат; отговор на студента и откъс от него.
+Съвпадението е точен подниз върху нормализирания текст, без fuzzy логика.
+Потребителят винаги вижда оригиналния текст.
+"""
 import re
 import unicodedata
 
-SOFT_HYPHEN = "\u00ad"
-WRAP_MARK = "↪"
+QUOTE_MIN_WORDS = 4
+QUOTE_MAX_WORDS = 40
+EXCERPT_MIN_WORDS = 3
 
-_QUOTES = str.maketrans({
-    "“": '"', "”": '"', "„": '"', "«": '"', "»": '"',
-    "‘": "'", "’": "'",
+_DASHES = re.compile(r"\s*[\u00ad\-\u2010\u2011\u2012\u2013\u2014\u2015\u2212]\s*")
+
+_INVISIBLE = dict.fromkeys(
+    map(ord, "\u200b\u200c\u200d\u200e\u200f\u2060\ufeff\u2194\u21aa"), None
+)
+
+_LATIN_TO_CYRILLIC = str.maketrans({
+    "a": "а", "e": "е", "o": "о", "p": "р", "c": "с", "x": "х", "y": "у",
+    "A": "А", "E": "Е", "O": "О", "P": "Р", "C": "С", "X": "Х", "Y": "У",
 })
-_DASHES = str.maketrans({"–": "-", "—": "-", "\u2010": "-", "\u2011": "-"})
-_SOFT_HYPHEN_WRAP = re.compile(SOFT_HYPHEN + r"[ \t]*\n[ \t]*")
-_HYPHEN_WRAP = re.compile(r"(?<=\w)-[ \t]*\n[ \t]*(?=\w)")
+
+_QUOTES = str.maketrans({ch: '"' for ch in "“”„‟«»‹›‘’‚‛'`´″"})
+
 _WHITESPACE = re.compile(r"\s+")
 
 
-def normalize(text: str, merge_hyphenation: bool = True) -> str:
+def normalize(text: str) -> str:
     text = unicodedata.normalize("NFKC", text)
-    text = text.replace("\r\n", "\n").replace("\r", "\n")
-    text = _SOFT_HYPHEN_WRAP.sub("", text)
-    text = text.replace(SOFT_HYPHEN, "").replace(WRAP_MARK, "")
-    text = text.translate(_QUOTES).translate(_DASHES)
-    text = _HYPHEN_WRAP.sub("" if merge_hyphenation else "-", text)  # 3.
-    text = _WHITESPACE.sub(" ", text)
-    return text.strip()
+    text = _DASHES.sub("", text)
+    #
+    text = text.translate(_INVISIBLE)
+    text = text.translate(_LATIN_TO_CYRILLIC)
+    text = text.translate(_QUOTES)
+    text = text.casefold()
+    return _WHITESPACE.sub(" ", text).strip()
 
 
 def quote_in_text(quote: str, text: str) -> bool:
-    for merge in (True, False):
-        q = normalize(quote, merge_hyphenation=merge)
-        if q and q in normalize(text, merge_hyphenation=merge):
-            return True
-    return False
+    """Точно съвпадение (подниз) след нормализация на двете страни."""
+    q = normalize(quote)
+    return bool(q) and q in normalize(text)
+
+
+def count_words(text: str) -> int:
+    """Брой думи в оригиналния текст (не в нормализирания, където тиретата изчезват)."""
+    return len(text.split())
