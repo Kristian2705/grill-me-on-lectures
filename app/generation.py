@@ -1,3 +1,9 @@
+"""Генериране на въпрос с ключови моменти и проверка на цитатите (PoC от седмица 1).
+
+Моделът предлага, кодът проверява: всеки цитат трябва да се среща в посочения
+chunk (след нормализация). При проблем моделът получава конкретна обратна връзка
+(self-healing retry).
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -103,6 +109,8 @@ def generate_question(
             r = llm.parse(Question, system=system, user=user, model=model, max_tokens=1500)
         except LLMParseError as e:
             error = str(e)
+            if e.usage is not None:
+                usages.append(e.usage)
             user = (
                 f"{base_user}\n\nПредишният опит не мина валидация на схемата:\n{error}\n"
                 "Върни пълен и валиден отговор."
@@ -116,7 +124,6 @@ def generate_question(
         if not problems:
             return GenerationResult(last, attempts, True, checks_log, usages)
         user = _repair_user(base_user, last, problems)
-
 
     if last is not None:
         valid = [c.key_point for c in checks_log[-1] if c.normalized]

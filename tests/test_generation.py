@@ -1,5 +1,3 @@
-import pytest
-
 from app.generation import PROMPT_VERSION, Chunk, check_key_points, format_chunks, generate_question
 from app.llm import LLMParseError, ParsedResult, Usage
 from app.prompt_loader import load_prompt
@@ -68,7 +66,7 @@ def test_repaired_on_second_try_and_feedback_is_sent():
     llm = FakeLLM([q(V1, BAD), q(V1, V2)])
     res = generate_question(llm, "c", CHUNKS, "m")
     assert res.clean and res.attempts == 2
-    assert "измислен цитат" in llm.calls[1]
+    assert "напълно измислен цитат тук" in llm.calls[1]
     assert len(res.question.key_points) == 2
 
 
@@ -80,7 +78,7 @@ def test_exhausted_keeps_valid_points_when_enough():
 
 
 def test_exhausted_with_too_few_valid_points_fails():
-    llm = FakeLLM([q(V1, V2, BAD)] * 3)
+    llm = FakeLLM([q(V1, V2, BAD)] * 3)  # 2 валидни < праг 3
     res = generate_question(llm, "c", CHUNKS, "m")
     assert res.question is None and res.error
 
@@ -91,3 +89,9 @@ def test_schema_error_is_retried_with_error_text():
     assert res.clean and res.attempts == 2
     assert "липсва поле" in llm.calls[1]
     assert len(res.usages) == 1
+
+
+def test_tokens_of_failed_attempts_are_recorded():
+    llm = FakeLLM([LLMParseError("липсва поле", usage=Usage(9, 4)), q(V1, V2)])
+    res = generate_question(llm, "c", CHUNKS, "m")
+    assert res.usages == [Usage(9, 4), Usage(1, 1)]
