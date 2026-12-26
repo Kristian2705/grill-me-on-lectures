@@ -1,4 +1,6 @@
-from app.schemas import Question
+import pytest
+
+from app.schemas import KeyPoint, Question
 
 
 def test_question_parses_from_dict():
@@ -19,3 +21,14 @@ def test_reasoning_comes_before_answer_fields():
     fields = list(Question.model_json_schema()["properties"])
     assert fields.index("reasoning") < fields.index("question")
     assert fields.index("reasoning") < fields.index("key_points")
+
+
+@pytest.mark.parametrize("quote", ["само три думи", "една", "", "дума " * 41])
+def test_quote_outside_4_to_40_words_is_rejected(quote):
+    with pytest.raises(ValueError):
+        KeyPoint(quote=quote, chunk_id="L03-2-1")
+
+
+@pytest.mark.parametrize("quote", ["точно четири думи тук", "дума " * 40])
+def test_quote_of_4_to_40_words_is_accepted(quote):
+    assert KeyPoint(quote=quote, chunk_id="L03-2-1")
