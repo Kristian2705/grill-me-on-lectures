@@ -16,3 +16,10 @@ class KeyPoint(BaseModel):
                 f"Цитатът трябва да е между {QUOTE_MIN_WORDS} и {QUOTE_MAX_WORDS} думи, а е {n}."
             )
         return v
+
+
+class Question(BaseModel):
+    reasoning: str
+    concept: str
+    question: str
+    key_points: list[KeyPoint]
