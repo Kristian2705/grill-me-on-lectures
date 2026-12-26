@@ -44,14 +44,16 @@ def test_usage_is_returned():
     assert (u.input_tokens, u.output_tokens, u.cached_tokens) == (10, 5, 3)
 
 
-def test_refusal_raises():
-    with pytest.raises(LLMRefusal):
+def test_refusal_raises_and_keeps_usage():
+    with pytest.raises(LLMRefusal) as e:
         call(adapter([], stop_reason="refusal"))
+    assert e.value.usage.output_tokens == 5
 
 
-def test_truncation_raises():
-    with pytest.raises(LLMTruncated):
+def test_truncation_raises_and_keeps_usage():
+    with pytest.raises(LLMTruncated) as e:
         call(adapter([NS(type="text", text="отре")], stop_reason="max_tokens"))
+    assert e.value.usage.input_tokens == 10
 
 
 def test_temperature_omitted_by_default_and_passed_when_given():
@@ -61,6 +63,12 @@ def test_temperature_omitted_by_default_and_passed_when_given():
     call(a, temperature=0.2)
     assert "temperature" not in client.messages.calls[0]
     assert client.messages.calls[1]["temperature"] == 0.2
+
+
+def test_timeout_is_passed_to_the_client():
+    client = make_client([NS(type="text", text="x")])
+    call(AnthropicAdapter("key", client=client), timeout=60.0)
+    assert client.messages.calls[0]["timeout"] == 60.0
 
 
 VALID = {
@@ -75,11 +83,18 @@ def test_parse_valid_json_in_code_fence():
     assert r.parsed.key_points[0].chunk_id == "L03-2-1"
 
 
-def test_parse_invalid_raises_with_validation_text():
-    bad = json.dumps({"reasoning": "r", "concept": "c"})  # липсват полета
+def test_parse_invalid_raises_with_validation_text_and_usage():
+    bad = json.dumps({"reasoning": "r", "concept": "c"})
     with pytest.raises(LLMParseError) as e:
         adapter([NS(type="text", text=bad)]).parse(Question, system="s", user="u", model="m")
     assert "question" in str(e.value)
+    assert e.value.usage.output_tokens == 5
+
+
+def test_parse_quote_that_is_too_short_is_a_parse_error():
+    short = {**VALID, "key_points": [{"quote": "кратко", "chunk_id": "L03-2-1"}]}
+    with pytest.raises(LLMParseError):
+        adapter([NS(type="text", text=json.dumps(short))]).parse(Question, system="s", user="u", model="m")
 
 
 def test_parse_without_json_raises():

@@ -1,10 +1,14 @@
 """Provider-agnostic AI слой: generate() и parse(schema) с адаптери.
 
-Всяко извикване връща и usage (токени), за да се логва цената.
-Моделите и ключовете идват от .env през app.config.
+Всяко извикване връща и usage (токени), за да се логва цената. Грешките
+LLMParseError, LLMTruncated и LLMRefusal също носят usage на неуспешния опит,
+защото токените на неуспешните опити се отчитат в цената (decisions.md §7, §10).
+Вградените retry-и на SDK-тата са изключени (max_retries=0): повтарянето при
+429/5xx/timeout е само в tenacity обвивката (до 3 опита).
 """
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from typing import Generic, Protocol, TypeVar
@@ -15,21 +19,6 @@ from app.config import Settings, get_settings
 
 T = TypeVar("T", bound=BaseModel)
 
-
-class LLMError(Exception):
-    """Базова грешка на AI слоя."""
-
-
-class LLMRefusal(LLMError):
-    """Моделът е отказал да отговори."""
-
-
-class LLMTruncated(LLMError):
-    """Изходът е отрязан (stop_reason = max_tokens)."""
-
-
-class LLMParseError(LLMError):
-    """Изходът не е валиден спрямо схемата. Текстът е за self-healing retry."""
 
 
 @dataclass(frozen=True)
@@ -53,6 +42,27 @@ class ParsedResult(Generic[T]):
     model: str
 
 
+
+class LLMError(Exception):
+    """Базова грешка на AI слоя. usage е на неуспешния опит (ако е известно)."""
+
+    def __init__(self, message: str = "", usage: Usage | None = None):
+        super().__init__(message)
+        self.usage = usage
+
+
+class LLMRefusal(LLMError):
+    """Моделът е отказал да отговори."""
+
+
+class LLMTruncated(LLMError):
+    """Изходът е отрязан (stop_reason = max_tokens)."""
+
+
+class LLMParseError(LLMError):
+    """Изходът не е валиден спрямо схемата. Текстът е за self-healing retry."""
+
+
 class LLMProvider(Protocol):
     def generate(self, *, system: str, user: str, model: str, max_tokens: int = 1024,
                  temperature: float | None = None, timeout: float = 30.0) -> LLMResult: ...
@@ -62,10 +72,12 @@ class LLMProvider(Protocol):
               timeout: float = 30.0) -> ParsedResult[T]: ...
 
 
+
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 
 
 def parse_json_text(text: str, schema: type[T]) -> T:
+    """Прави JSON от текста на модела и го валидира спрямо схемата."""
     cleaned = _FENCE.sub("", text.strip())
     start, end = cleaned.find("{"), cleaned.rfind("}")
     if start == -1 or end <= start:
@@ -77,12 +89,12 @@ def parse_json_text(text: str, schema: type[T]) -> T:
 
 
 def _json_instruction(schema: type[BaseModel]) -> str:
-    import json
     return (
         "\n\nОтговори САМО с един валиден JSON обект по тази JSON схема. "
         "Без обяснения, без markdown и без ```.\n"
         + json.dumps(schema.model_json_schema(), ensure_ascii=False)
     )
+
 
 
 class AnthropicAdapter:
@@ -101,22 +113,22 @@ class AnthropicAdapter:
             messages=[{"role": "user", "content": user}],
             timeout=timeout,
         )
-        if temperature is not None:
+        if temperature is not None:  # някои модели не я приемат: по подразбиране не се подава
             kwargs["temperature"] = temperature
         resp = self._client.messages.create(**kwargs)
 
-        if resp.stop_reason == "refusal":
-            raise LLMRefusal("Моделът отказа да отговори.")
-        if resp.stop_reason == "max_tokens":
-            raise LLMTruncated("Изходът е отрязан.")
-
-        text = "".join(b.text for b in resp.content if b.type == "text")
         u = resp.usage
         usage = Usage(
             input_tokens=u.input_tokens,
             output_tokens=u.output_tokens,
             cached_tokens=getattr(u, "cache_read_input_tokens", 0) or 0,
         )
+        if resp.stop_reason == "refusal":
+            raise LLMRefusal("Моделът отказа да отговори.", usage=usage)
+        if resp.stop_reason == "max_tokens":
+            raise LLMTruncated("Изходът е отрязан.", usage=usage)
+
+        text = "".join(b.text for b in resp.content if b.type == "text")
         return LLMResult(text=text, usage=usage, model=model)
 
     def parse(self, schema, *, system, user, model, max_tokens=1024,
@@ -125,7 +137,12 @@ class AnthropicAdapter:
             system=system + _json_instruction(schema), user=user, model=model,
             max_tokens=max_tokens, temperature=temperature, timeout=timeout,
         )
-        return ParsedResult(parse_json_text(result.text, schema), result.usage, model)
+        try:
+            parsed = parse_json_text(result.text, schema)
+        except LLMParseError as e:
+            raise LLMParseError(str(e), usage=result.usage) from e
+        return ParsedResult(parsed, result.usage, model)
+
 
 
 class OpenAIAdapter:
@@ -153,12 +170,13 @@ class OpenAIAdapter:
         if temperature is not None:
             kwargs["temperature"] = temperature
         resp = self._client.chat.completions.create(**kwargs)
+        usage = self._usage(resp)
         choice = resp.choices[0]
         if choice.finish_reason == "length":
-            raise LLMTruncated("Изходът е отрязан.")
+            raise LLMTruncated("Изходът е отрязан.", usage=usage)
         if choice.finish_reason == "content_filter" or getattr(choice.message, "refusal", None):
-            raise LLMRefusal("Моделът отказа да отговори.")
-        return LLMResult(text=choice.message.content or "", usage=self._usage(resp), model=model)
+            raise LLMRefusal("Моделът отказа да отговори.", usage=usage)
+        return LLMResult(text=choice.message.content or "", usage=usage, model=model)
 
     def parse(self, schema, *, system, user, model, max_tokens=1024,
               temperature=None, timeout=30.0) -> ParsedResult:
@@ -167,14 +185,16 @@ class OpenAIAdapter:
         if temperature is not None:
             kwargs["temperature"] = temperature
         resp = self._client.chat.completions.parse(**kwargs)
+        usage = self._usage(resp)
         choice = resp.choices[0]
         if choice.finish_reason == "length":
-            raise LLMTruncated("Изходът е отрязан.")
+            raise LLMTruncated("Изходът е отрязан.", usage=usage)
         if getattr(choice.message, "refusal", None):
-            raise LLMRefusal("Моделът отказа да отговори.")
+            raise LLMRefusal("Моделът отказа да отговори.", usage=usage)
         if choice.message.parsed is None:
-            raise LLMParseError("Моделът не върна структуриран отговор.")
-        return ParsedResult(choice.message.parsed, self._usage(resp), model)
+            raise LLMParseError("Моделът не върна структуриран отговор.", usage=usage)
+        return ParsedResult(choice.message.parsed, usage, model)
+
 
 
 def get_llm(settings: Settings | None = None) -> LLMProvider:
