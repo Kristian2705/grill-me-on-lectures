@@ -5,3 +5,4 @@ openai
 tenacity
 pytest
 ruff
+pymupdf
