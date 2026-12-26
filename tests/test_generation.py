@@ -11,7 +11,8 @@ CHUNKS = [
 ]
 V1 = ("Схемата е единственият източник на истина", "L03-2-1")
 V2 = ("Retry с експоненциален backoff", "L03-2-2")
-BAD = ("измислен цитат", "L03-2-1")
+V3 = ("Полето за разсъждение стои преди отговора", "L03-2-1")
+BAD = ("напълно измислен цитат тук", "L03-2-1")
 
 
 def q(*points):
@@ -40,8 +41,8 @@ def test_prompts_load_and_chunks_are_tagged():
 
 
 def test_check_distinguishes_exact_from_normalized():
-    chunk = Chunk("L1-1-1", "Той каза \u201cздравей\u201d на всички.")
-    check = check_key_points(q(('"здравей"', "L1-1-1")), [chunk])[0]
+    chunk = Chunk("L1-1-1", "Той каза \u201cздравей на всички\u201d тук.")
+    check = check_key_points(q(('"здравей на всички"', "L1-1-1")), [chunk])[0]
     assert check.exact is False
     assert check.normalized is True
 
@@ -72,14 +73,14 @@ def test_repaired_on_second_try_and_feedback_is_sent():
 
 
 def test_exhausted_keeps_valid_points_when_enough():
-    llm = FakeLLM([q(V1, V2, BAD)] * 3)
+    llm = FakeLLM([q(V1, V2, V3, BAD)] * 3)
     res = generate_question(llm, "c", CHUNKS, "m")
     assert not res.clean and res.attempts == 3
     assert len(res.question.key_points) == 2
 
 
 def test_exhausted_with_too_few_valid_points_fails():
-    llm = FakeLLM([q(V1, BAD)] * 3)
+    llm = FakeLLM([q(V1, V2, BAD)] * 3)
     res = generate_question(llm, "c", CHUNKS, "m")
     assert res.question is None and res.error
 
