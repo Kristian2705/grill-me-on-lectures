@@ -65,7 +65,7 @@ def test_temperature_omitted_by_default_and_passed_when_given():
 
 VALID = {
     "reasoning": "r", "concept": "c", "question": "q",
-    "key_points": [{"quote": "цитат", "chunk_id": "L03-2-1"}],
+    "key_points": [{"quote": "това е примерен дословен цитат", "chunk_id": "L03-2-1"}],
 }
 
 
