@@ -7,7 +7,7 @@ from app.llm import LLMParseError, LLMProvider, Usage
 from app.prompt_loader import load_prompt
 from app.schemas import KeyPoint, Question
 
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v2"
 
 
 @dataclass(frozen=True)
@@ -85,7 +85,7 @@ def generate_question(
     model: str,
     *,
     max_retries: int = 2,
-    min_valid: int = 2,
+    min_valid: int = 3,
 ) -> GenerationResult:
     system = load_prompt(f"question_system_{PROMPT_VERSION}")
     base_user = load_prompt(f"question_user_{PROMPT_VERSION}").format(
