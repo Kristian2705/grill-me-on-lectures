@@ -1,18 +1,18 @@
-"""Договорите за данните между слоевете (Pydantic схеми).
+from pydantic import BaseModel, field_validator
 
-Една схема, три употреби: ограничава модела, валидира изхода му
-и дава типовете за останалия код.
-"""
-from pydantic import BaseModel
+from app.ingest.normalize import QUOTE_MAX_WORDS, QUOTE_MIN_WORDS, count_words
 
 
 class KeyPoint(BaseModel):
     quote: str
     chunk_id: str
 
-
-class Question(BaseModel):
-    reasoning: str
-    concept: str
-    question: str
-    key_points: list[KeyPoint]
+    @field_validator("quote")
+    @classmethod
+    def quote_length(cls, v: str) -> str:
+        n = count_words(v)
+        if not QUOTE_MIN_WORDS <= n <= QUOTE_MAX_WORDS:
+            raise ValueError(
+                f"Цитатът трябва да е между {QUOTE_MIN_WORDS} и {QUOTE_MAX_WORDS} думи, а е {n}."
+            )
+        return v
