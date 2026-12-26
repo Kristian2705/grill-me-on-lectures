@@ -1,0 +1,6 @@
+<section_title>{title}</section_title>
+
+Материал:
+{chunks}
+
+Извлечи понятията на този раздел.
